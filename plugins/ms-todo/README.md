@@ -1,9 +1,11 @@
 # Microsoft To Do (Ryoku plugin)
 
-Your Microsoft To Do tasks on the Ryoku bar. The glyph shows a count; click it
-for every list, tick a task to complete it in Microsoft To Do (on every device),
-click a ticked task to reopen it. A twin plugin, `ms-todo-desk`, shows the same
-view as a tile on the wallpaper; both share one sign-in.
+Your Microsoft To Do tasks on the Ryoku bar. The glyph shows a count; click it for
+every list. Tick a task's circle to complete it in Microsoft To Do (on every
+device), tick it again to reopen it, and click the rest of the row to open it in
+place: notes, links, steps to tick, and its due day and reminder. Recently flagged
+Outlook emails are listed too and open the email. A twin plugin, `ms-todo-desk`,
+shows the same view as a tile on the wallpaper; both share one sign-in.
 
 The bar glyph needs a bar style that hosts plugins (QS Bar). The desktop tile
 works with any bar style.

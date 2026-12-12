@@ -51,6 +51,22 @@ Window {
         function openWeb() {}
         function signOut() {}
         function toggle() {}
+        function openUrl() {}
+        property var detail: null
+        property bool detailLoading: false
+        function closeDetail() { detail = null; }
+        function openDetail() {}
+        function toggleStep() {}
+        function updateDetail() {}
+        readonly property var sampleDetail: ({
+            id: "m1", listId: "c", title: "Venue planning sync (12 Mar)", due: iso(1), reminder: iso(1) + "T09:00",
+            importance: "normal", done: false, webUrl: "",
+            notes: "Shortlisted two venues for the offsite; the riverside hall fits the budget if we confirm by Friday. "
+                 + "Catering is still open.\n\nAttendees: Priya (organizer), Sam, Alex",
+            links: [{ label: "Open in Wispr Flow", url: "" }],
+            steps: [{ id: "s1", name: "Confirm the riverside hall booking", done: true },
+                    { id: "s2", name: "Ask finance to approve the deposit", done: false },
+                    { id: "s3", name: "Sam: collect three catering quotes", done: false }] })
     }
 
     // ---------------- abstract wallpaper
@@ -125,9 +141,11 @@ Window {
         id: shoot
         interval: 700; running: true
         onTriggered: { win.contentItem.grabToImage(r => {
-            r.saveToFile(win.out + "/preview-widget" + (view.composing ? "-add" : win.mode === "dark" ? "-dark" : "") + ".png");
-            if (win.mode === "light") { win.mode = "dark"; shoot.restart(); }
-            else if (!view.composing) { win.mode = "light"; view.compose(); shoot.restart(); }
+            r.saveToFile(win.out + "/preview-widget" + (fake.detail ? "-detail" : view.composing ? "-add"
+                         : win.mode === "dark" ? "-dark" : "") + ".png");
+            if (win.mode === "light" && !view.composing && !fake.detail) { win.mode = "dark"; shoot.restart(); }
+            else if (!view.composing && !fake.detail) { win.mode = "light"; view.compose(); shoot.restart(); }
+            else if (!fake.detail) { view.composing = false; fake.detail = fake.sampleDetail; shoot.restart(); }
             else Qt.quit();
         }) }
     }

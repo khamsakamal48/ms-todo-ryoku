@@ -1,9 +1,9 @@
 {
   "id": "ms-todo",
   "name": "Microsoft To Do",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "Kamal Thampi <21134785+khamsakamal48@users.noreply.github.com>",
-  "description": "Your Microsoft To Do tasks on the bar: a count on the glyph, every list in the panel, add tasks with a due day and a reminder, tick them off and it completes everywhere. Uses its own Microsoft sign-in through the mstodo command.",
+  "description": "Your Microsoft To Do tasks on the bar: a count on the glyph, every list in the panel, add tasks with a due day and a reminder, tick them off and it completes everywhere, click one to read its notes and steps and set a due day or reminder, and see recently flagged emails. Uses its own Microsoft sign-in through the mstodo command.",
   "license": "MIT",
   "official": false,
   "tags": [
@@ -33,6 +33,7 @@
     "content/Pill.qml",
     "content/Chip.qml",
     "content/Composer.qml",
+    "content/Details.qml",
     "assets/preview-widget.png",
     "assets/preview-widget-dark.png",
     "assets/preview-widget-add.png"
@@ -157,6 +158,15 @@
         "group": "Tasks",
         "default": "",
         "placeholder": "Comma-separated, e.g. My Actions, Waiting On (blank = all)"
+      },
+      {
+        "key": "flaggedDays",
+        "type": "int",
+        "label": "Flagged emails from the last (days)",
+        "group": "Tasks",
+        "default": 30,
+        "min": 0,
+        "max": 90
       },
       {
         "key": "badge",

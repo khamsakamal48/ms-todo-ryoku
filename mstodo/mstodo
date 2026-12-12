@@ -10,12 +10,18 @@ own refresh token, separate from any other tool on this machine.
   mstodo login                                     device-code sign-in; prints JSON lines:
                                                    {"code","url","expiresIn"} then {"ok":true}
   mstodo logout                                    forget the token
-  mstodo tasks [--lists A,B] [--completed]         every list with its tasks, as JSON
-                                                   (Flagged Emails only when named in --lists)
+  mstodo tasks [--lists A,B] [--completed] [--flagged-days N]
+                                                   every list with its tasks, as JSON. Flagged
+                                                   Emails: open ones flagged in the last N days
+                                                   (default 30; 0 hides the list), newest first
   mstodo done LIST_ID TASK_ID [--undo]             complete (or reopen) a task
   mstodo add LIST_ID TITLE [--due YYYY-MM-DD] [--remind YYYY-MM-DDTHH:MM] [--high]
                                                    add a task (times are local)
   mstodo delete LIST_ID TASK_ID                    delete a task
+  mstodo get LIST_ID TASK_ID                       one task in full: notes, steps, links
+  mstodo step LIST_ID TASK_ID STEP_ID [--undo]     tick (or un-tick) a step; prints the task in full
+  mstodo update LIST_ID TASK_ID [--due YYYY-MM-DD|none] [--remind YYYY-MM-DDTHH:MM|none]
+                [--importance high|normal]         change a task; prints the task in full
 
 Every command prints JSON on stdout. Failures print {"error": "...", "kind": "..."}
 and exit non-zero. kind is one of: config, auth, network, graph, usage.
@@ -26,8 +32,8 @@ Files
   cache   $XDG_CACHE_HOME/mstodo/tasks.json     last good `tasks` result (offline view)
 Env overrides: MSTODO_CLIENT_ID, MSTODO_TENANT.
 """
-import json, os, sys, time, urllib.error, urllib.parse, urllib.request
-from datetime import datetime, timezone
+import html, json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 HOME = Path.home()
@@ -234,16 +240,25 @@ def utc_of(local_naive):
     return {"dateTime": v.strftime("%Y-%m-%dT%H:%M:%S"), "timeZone": "UTC"}
 
 
+TODO_WEB = "https://to-do.office.com/tasks"
+
+
 def task_row(t):
     # To Do keeps a due *date* (the day of the stored dateTime), so read it as is;
     # a reminder is a real instant, so convert it to local time.
     due = (t.get("dueDateTime") or {}).get("dateTime", "")[:10]
     rem = local_of(t.get("reminderDateTime")) if t.get("isReminderOn") else None
+    # webUrl opens the task in To Do on the web; openUrl, when set, is a better
+    # target (the Outlook message behind a flagged email).
+    mail = next((r.get("webUrl") for r in t.get("linkedResources") or []
+                 if r.get("webUrl") and (r.get("applicationName") or "").lower() == "outlook"), "")
     return {"id": t["id"], "title": t.get("title", ""),
             "due": due,
             "reminder": rem.strftime("%Y-%m-%dT%H:%M") if rem else "",
             "importance": t.get("importance", "normal"),
-            "done": t.get("status") == "completed"}
+            "done": t.get("status") == "completed",
+            "webUrl": f"{TODO_WEB}/id/{urllib.parse.quote(t['id'], safe='=')}/details",
+            "openUrl": mail}
 
 
 def cmd_tasks(args):
@@ -252,23 +267,34 @@ def cmd_tasks(args):
         want = [s.strip() for s in args[args.index("--lists") + 1].split(",") if s.strip()]
     completed = "--completed" in args
     try:
+        flagged_days = max(0, int(opt(args, "--flagged-days") or 30))
+    except ValueError:
+        raise Fail("--flagged-days needs a whole number", "usage")
+    try:
         lists = paged("/me/todo/lists?$top=100")
         result = []
         for l in lists:
             name = l.get("displayName", "")
             if want and name not in want:
                 continue
-            # Outlook's flagged-email list can hold thousands of items; only
-            # include it when asked for by name.
-            if not want and l.get("wellknownListName") == "flaggedEmails":
-                continue
+            flagged = l.get("wellknownListName") == "flaggedEmails"
             # No $select: the To Do tasks endpoint rejects it (400 RequestBroker--ParseUri).
             q = "$top=100"
-            if not completed:
-                q += "&$filter=" + urllib.parse.quote("status ne 'completed'")
+            filters = [] if completed else ["status ne 'completed'"]
+            if flagged:
+                # Outlook's flagged-email list can hold thousands of open items, so
+                # only recent flags are shown, newest first, with their Outlook link.
+                if not flagged_days:
+                    continue
+                since = (datetime.now(timezone.utc) - timedelta(days=flagged_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+                filters.append(f"createdDateTime ge {since}")
+                q += "&$expand=linkedResources&$orderby=" + urllib.parse.quote("createdDateTime desc")
+            if filters:
+                q += "&$filter=" + urllib.parse.quote(" and ".join(filters))
             tasks = [task_row(t) for t in paged(f"/me/todo/lists/{l['id']}/tasks?{q}")]
-            tasks.sort(key=lambda t: (t["done"], t["due"] or "9999", t["importance"] != "high", t["title"].lower()))
-            result.append({"id": l["id"], "name": name,
+            if not flagged:   # flagged emails keep Graph's newest-first order
+                tasks.sort(key=lambda t: (t["done"], t["due"] or "9999", t["importance"] != "high", t["title"].lower()))
+            result.append({"id": l["id"], "name": name, "kind": "flagged" if flagged else "list",
                            "default": l.get("wellknownListName") == "defaultList", "tasks": tasks})
         if want:
             result.sort(key=lambda l: want.index(l["name"]))
@@ -334,7 +360,91 @@ def cmd_delete(args):
     out({"ok": True})
 
 
-COMMANDS = {"setup": cmd_setup, "status": cmd_status, "login": cmd_login, "logout": cmd_logout,
+NOTES_MAX = 4000   # a flagged email's body can be a whole email thread
+
+
+def plain(body):
+    """Task notes as plain text (flagged emails carry HTML)."""
+    text = (body or {}).get("content") or ""
+    if (body or {}).get("contentType") == "html":
+        text = re.sub(r"(?is)<(script|style|head)\b.*?</\1>", "", text)
+        text = re.sub(r"(?i)<br\s*/?>|</(p|div|li|tr|h[1-6])>", "\n", text)
+        text = html.unescape(re.sub(r"<[^>]+>", "", text))
+    text = re.sub(r"[ \t\xa0]+", " ", text)
+    text = re.sub(r"\n\s*\n\s*(\n\s*)+", "\n\n", text).strip()
+    return text if len(text) <= NOTES_MAX else text[:NOTES_MAX].rstrip() + " …"
+
+
+def detail(list_id, task_id):
+    t = graph("GET", f"/me/todo/lists/{list_id}/tasks/{task_id}?$expand=linkedResources,checklistItems")
+    row = task_row(t)
+    notes = plain(t.get("body"))
+    links, seen = [], set()
+    for r in t.get("linkedResources") or []:
+        url = r.get("webUrl")
+        if url and url not in seen:
+            seen.add(url)
+            app = r.get("applicationName") or ""
+            links.append({"label": "Open in " + app if app else (r.get("displayName") or "Open link"), "url": url})
+    for url in re.findall(r"https?://[^\s<>\"')]+", notes):
+        if url not in seen and len(links) < 5:
+            seen.add(url)
+            links.append({"label": urllib.parse.urlparse(url).netloc, "url": url})
+    steps = [{"id": c["id"], "name": c.get("displayName", ""), "done": bool(c.get("isChecked"))}
+             for c in t.get("checklistItems") or []]
+    row.update({"listId": list_id, "notes": notes, "steps": steps, "links": links})
+    return row
+
+
+def cmd_get(args):
+    if len(args) < 2:
+        raise Fail("usage: mstodo get LIST_ID TASK_ID", "usage")
+    out({"ok": True, "detail": detail(args[0], args[1])})
+
+
+def cmd_step(args):
+    if len(args) < 3:
+        raise Fail("usage: mstodo step LIST_ID TASK_ID STEP_ID [--undo]", "usage")
+    graph("PATCH", f"/me/todo/lists/{args[0]}/tasks/{args[1]}/checklistItems/{args[2]}",
+          {"isChecked": "--undo" not in args})
+    out({"ok": True, "detail": detail(args[0], args[1])})
+
+
+def cmd_update(args):
+    usage = ("usage: mstodo update LIST_ID TASK_ID [--due YYYY-MM-DD|none] "
+             "[--remind YYYY-MM-DDTHH:MM|none] [--importance high|normal]")
+    if len(args) < 2:
+        raise Fail(usage, "usage")
+    body = {}
+    try:
+        due = opt(args, "--due")
+        if due == "none":
+            body["dueDateTime"] = None
+        elif due:
+            datetime.strptime(due, "%Y-%m-%d")
+            body["dueDateTime"] = {"dateTime": due + "T00:00:00", "timeZone": "UTC"}
+        rem = opt(args, "--remind")
+        if rem == "none":
+            body["isReminderOn"] = False
+            body["reminderDateTime"] = None
+        elif rem:
+            body["reminderDateTime"] = utc_of(datetime.strptime(rem[:16], "%Y-%m-%dT%H:%M"))
+            body["isReminderOn"] = True
+    except ValueError:
+        raise Fail(usage, "usage")
+    imp = opt(args, "--importance")
+    if imp:
+        if imp not in ("high", "normal", "low"):
+            raise Fail(usage, "usage")
+        body["importance"] = imp
+    if not body:
+        raise Fail(usage, "usage")
+    graph("PATCH", f"/me/todo/lists/{args[0]}/tasks/{args[1]}", body)
+    out({"ok": True, "detail": detail(args[0], args[1])})
+
+
+COMMANDS = {"get": cmd_get, "step": cmd_step, "update": cmd_update,
+            "setup": cmd_setup, "status": cmd_status, "login": cmd_login, "logout": cmd_logout,
             "tasks": cmd_tasks, "done": cmd_done, "add": cmd_add, "delete": cmd_delete}
 
 

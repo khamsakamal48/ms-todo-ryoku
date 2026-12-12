@@ -1,7 +1,9 @@
 import QtQuick
 
 // One task: a round checkbox, the title, and a due-date capsule. Clicking the
-// row ticks the task off in Microsoft To Do; clicking a ticked one reopens it.
+// checkbox ticks the task off in Microsoft To Do (or reopens a ticked one);
+// clicking anywhere else on the row opens it (opened(): the details pane, or
+// the email in Outlook for a flagged email).
 Item {
     id: row
 
@@ -13,6 +15,7 @@ Item {
     property bool overdue: false
     property bool dueToday: false
     signal toggled()
+    signal opened()
 
     readonly property bool done: !!task.done
     readonly property bool high: task.importance === "high"
@@ -35,7 +38,7 @@ Item {
         anchors.leftMargin: -8 * row.s
         anchors.rightMargin: -8 * row.s
         radius: row.st.rowRadius * row.s
-        color: hit.containsMouse ? row.st.fill : "transparent"
+        color: hit.containsMouse || boxHit.containsMouse ? row.st.fill : "transparent"
         Behavior on color { ColorAnimation { duration: 120 } }
     }
 
@@ -52,7 +55,7 @@ Item {
             radius: width / 2
             color: row.done ? row.st.accent : "transparent"
             border.width: row.done ? 0 : Math.max(1.5, 1.7 * row.s)
-            border.color: hit.containsMouse ? row.st.accent : (row.high ? row.st.danger : row.st.ring)
+            border.color: boxHit.containsMouse ? row.st.accent : (row.high ? row.st.danger : row.st.ring)
             Behavior on color { ColorAnimation { duration: 160 } }
             Behavior on border.color { ColorAnimation { duration: 120 } }
         }
@@ -134,6 +137,17 @@ Item {
     MouseArea {
         id: hit
         anchors.fill: parent
+        hoverEnabled: true
+        cursorShape: Qt.PointingHandCursor
+        onClicked: row.opened()
+    }
+
+    // The checkbox gets its own, larger hit area on top of the row's.
+    MouseArea {
+        id: boxHit
+        anchors.centerIn: box
+        width: 36 * row.s
+        height: Math.max(36 * row.s, row.height)
         hoverEnabled: true
         cursorShape: Qt.PointingHandCursor
         enabled: !row.busy

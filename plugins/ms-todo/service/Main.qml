@@ -24,6 +24,7 @@ Item {
     readonly property int refreshMinutes: settings && settings.refreshMinutes ? settings.refreshMinutes : 5
     readonly property string badgeMode: settings && settings.badge ? settings.badge : "open"
     readonly property bool showCompleted: settings && settings.showCompleted !== undefined ? !!settings.showCompleted : false
+    readonly property int flaggedDays: settings && settings.flaggedDays !== undefined ? Math.round(Number(settings.flaggedDays)) : 30
     readonly property bool hideEmpty: settings && settings.hideEmptyLists !== undefined ? !!settings.hideEmptyLists : true
     // Entra app registration. Set in the plugin settings (Ryoku Settings >
     // Add-ons), they reach mstodo as environment overrides; blank falls back
@@ -45,13 +46,18 @@ Item {
     property string phase: "loading"
     property string error: ""
     property string account: ""
-    property var lists: []          // [{id, name, default, tasks:[{id,title,due,importance,done}]}]
+    property var lists: []          // [{id, name, kind, default, tasks:[{id,title,due,importance,done,webUrl,openUrl}]}]
     property string fetchedAt: ""
     property bool stale: false
     property bool refreshing: false
     property var pending: ({})      // taskId -> true while a tick is in flight
     property string lastListId: ""  // the list the composer used last (this session)
     property int _tmp: 0
+
+    // the task open in the details pane (mstodo get): the row's fields plus
+    // listId, notes, steps:[{id,name,done}], links:[{label,url}]
+    property var detail: null
+    property bool detailLoading: false
 
     // device-code sign-in
     property string loginCode: ""
@@ -90,6 +96,7 @@ Item {
         const cmd = [svc.mstodo, "tasks"];
         if (svc.listFilter.trim().length > 0) cmd.push("--lists", svc.listFilter);
         if (svc.showCompleted) cmd.push("--completed");
+        cmd.push("--flagged-days", String(svc.flaggedDays));
         tasksProc.command = cmd;
         svc.refreshing = true;
         tasksProc.running = false;
@@ -153,7 +160,65 @@ Item {
         actions.enqueue(cmd, tmpId);
     }
 
+    // Details pane. Opens at once with what the row knows, then fills in.
+    function openDetail(listId, task) {
+        if (String(task.id).startsWith("pending-")) return;   // not synced yet
+        svc.detail = Object.assign({ listId: listId, notes: "", steps: [], links: [] }, task);
+        svc.detailLoading = true;
+        detailProc.command = [svc.mstodo, "get", listId, task.id];
+        detailProc.running = false;
+        detailProc.running = true;
+    }
+    function closeDetail() { svc.detail = null; svc.detailLoading = false; }
+    function toggleStep(stepId) {
+        const d = svc.detail;
+        if (!d) return;
+        let was = false;
+        svc.detail = Object.assign({}, d, { steps: d.steps.map(st => {
+            if (st.id !== stepId) return st;
+            was = st.done;
+            return Object.assign({}, st, { done: !st.done });
+        }) });
+        const cmd = [svc.mstodo, "step", d.listId, d.id, stepId];
+        if (was) cmd.push("--undo");
+        actions.enqueue(cmd, "");
+    }
+    // args: any of "--due", "yyyy-MM-dd"|"none", "--remind", "yyyy-MM-ddTHH:mm"|"none",
+    // "--importance", "high"|"normal". Applied locally at once, then synced.
+    function updateDetail(args) {
+        const d = svc.detail;
+        if (!d) return;
+        const patch = {};
+        for (let i = 0; i + 1 < args.length; i += 2) {
+            const v = args[i + 1] === "none" ? "" : args[i + 1];
+            if (args[i] === "--due") patch.due = v;
+            if (args[i] === "--remind") patch.reminder = v;
+            if (args[i] === "--importance") patch.importance = v;
+        }
+        svc.detail = Object.assign({}, d, patch);
+        actions.enqueue([svc.mstodo, "update", d.listId, d.id].concat(args), "");
+    }
+
     // ---------------------------------------------------------- processes
+    Process {
+        id: detailProc
+        environment: svc.mstodoEnv
+        stdout: StdioCollector {
+            id: detailOut
+            onStreamFinished: {
+                svc.detailLoading = false;
+                let d = null;
+                try { d = JSON.parse(detailOut.text); } catch (e) { }
+                if (!d || d.error) {
+                    svc.error = d && d.error ? d.error : "Could not load the task";
+                    if (d && d.kind === "auth") { svc.detail = null; svc.phase = "signin"; }
+                    return;
+                }
+                if (svc.detail && d.detail && svc.detail.id === d.detail.id) svc.detail = d.detail;
+            }
+        }
+    }
+
     Process {
         id: statusProc
         environment: svc.mstodoEnv
@@ -266,9 +331,16 @@ Item {
                 if (!d || d.error) {
                     svc.error = d && d.error ? d.error : "The change did not go through";
                     if (d && d.kind === "auth") svc.phase = "signin";
-                    else svc.fetchTasks();   // re-sync: drops the optimistic flip
+                    else {
+                        svc.fetchTasks();   // re-sync: drops the optimistic flip
+                        if (svc.detail) svc.openDetail(svc.detail.listId, svc.detail);
+                    }
                 } else if (job && job.cmd[1] === "logout") {
                     svc.lists = []; svc.account = ""; svc.error = ""; svc.phase = "signin";
+                } else if (d.detail && svc.detail && svc.detail.id === d.detail.id
+                           && !(actions.queue.length && actions.queue[0].cmd[3] === d.detail.id)) {
+                    svc.detail = d.detail;     // step / update: the server's copy wins
+                    settle.restart();          // and the list picks up new dates
                 } else if (job && job.cmd[1] === "add") {
                     svc.fetchTasks();   // swap the pending row for the real one
                 } else if (actions.queue.length === 0) {

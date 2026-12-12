@@ -1,9 +1,9 @@
 {
   "id": "ms-todo-desk",
   "name": "Microsoft To Do (desktop)",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "author": "Kamal Thampi <21134785+khamsakamal48@users.noreply.github.com>",
-  "description": "Your Microsoft To Do tasks as a tile on the wallpaper: every list, add tasks with a due day and a reminder, tick them off and it completes everywhere. Shares the mstodo sign-in with the ms-todo bar plugin.",
+  "description": "Your Microsoft To Do tasks as a tile on the wallpaper: every list, add tasks with a due day and a reminder, tick them off and it completes everywhere, click one to read its notes and steps and set a due day or reminder, and see recently flagged emails. Shares the mstodo sign-in with the ms-todo bar plugin.",
   "license": "MIT",
   "official": false,
   "tags": [
@@ -30,6 +30,7 @@
     "content/Pill.qml",
     "content/Chip.qml",
     "content/Composer.qml",
+    "content/Details.qml",
     "assets/preview-widget.png",
     "assets/preview-widget-dark.png",
     "assets/preview-widget-add.png"
@@ -177,6 +178,16 @@
         "group": "Tasks",
         "default": "",
         "placeholder": "Comma-separated, e.g. My Actions, Waiting On (blank = all)"
+      },
+      {
+        "key": "flaggedDays",
+        "type": "slider",
+        "label": "Flagged emails from the last (days)",
+        "group": "Tasks",
+        "default": 30,
+        "min": 0,
+        "max": 90,
+        "decimals": 0
       },
       {
         "key": "tileWidth",

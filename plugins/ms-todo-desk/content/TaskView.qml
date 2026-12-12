@@ -15,8 +15,9 @@ Item {
 
     readonly property string phase: service ? service.phase : "loading"
     property bool composing: false
-    readonly property bool editing: composing && composer.editing
-    function compose() { composing = true; composer.open(); }
+    readonly property bool detailing: !!(service && service.detail)
+    readonly property bool editing: (composing && composer.editing) || (detailing && details.editing)
+    function compose() { if (service) service.closeDetail(); composing = true; composer.open(); }
     readonly property int open: service ? service.openCount : 0
     readonly property int due: service ? service.dueCount : 0
 
@@ -138,6 +139,19 @@ Item {
             s: view.s
             service: view.service
             onClosed: view.composing = false
+        }
+
+        // ------------------------------------------------ one task in full
+        Details {
+            id: details
+            visible: view.detailing && view.phase === "ready"
+            width: parent.width
+            height: visible ? implicitHeight : 0
+            maxHeight: view.maxBodyHeight
+            st: view.st
+            s: view.s
+            service: view.service
+            onClosed: view.service.closeDetail()
         }
 
         // ------------------------------------------------ setup
@@ -277,7 +291,7 @@ Item {
         // ------------------------------------------------ tasks
         Flickable {
             id: flick
-            visible: view.phase === "ready"
+            visible: view.phase === "ready" && !view.detailing
             width: parent.width
             height: Math.min(lists.implicitHeight, view.maxBodyHeight)
             contentHeight: lists.implicitHeight
@@ -373,6 +387,12 @@ Item {
                                 overdue: !!modelData.due && !!view.service && modelData.due < view.service.today
                                 dueToday: !!modelData.due && !!view.service && modelData.due === view.service.today
                                 onToggled: view.service.toggle(section.modelData.id, modelData.id)
+                                // A flagged email opens the message in Outlook; anything else opens in full here.
+                                onOpened: {
+                                    if (modelData.openUrl) { view.service.openUrl(modelData.openUrl); return; }
+                                    view.composing = false;
+                                    view.service.openDetail(section.modelData.id, modelData);
+                                }
                             }
                         }
                     }

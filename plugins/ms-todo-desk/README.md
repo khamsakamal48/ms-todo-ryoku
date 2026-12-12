@@ -1,9 +1,11 @@
 # Microsoft To Do, desktop tile (Ryoku plugin)
 
-Your Microsoft To Do tasks as a tile on the wallpaper. Every list is shown;
-tick a task to complete it in Microsoft To Do (on every device),
-click a ticked task to reopen it. The twin plugin `ms-todo` puts the same view
-on the bar; both share one sign-in.
+Your Microsoft To Do tasks as a tile on the wallpaper. Every list is shown. Tick a
+task's circle to complete it in Microsoft To Do (on every device), tick it again
+to reopen it, and click the rest of the row to open it in place: notes, links,
+steps to tick, and its due day and reminder. Recently flagged Outlook emails are
+listed too and open the email. The twin plugin `ms-todo` puts the same view on the
+bar; both share one sign-in.
 
 
 ## What it runs

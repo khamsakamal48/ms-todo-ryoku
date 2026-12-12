@@ -1,8 +1,10 @@
 # Microsoft To Do for Ryoku
 
 Your Microsoft To Do tasks on the [Ryoku](https://ryoku.sh) desktop: a frosted-glass
-tile on the wallpaper and an optional bar glyph with a panel. Tick a task and it
-is completed in Microsoft To Do on every device. Press **+** to add a task: pick
+tile on the wallpaper and an optional bar glyph with a panel. Tick a task's
+circle and it is completed in Microsoft To Do on every device; click anywhere
+else on the task to open it right in the widget: its notes, links, steps
+(tick them there), and its due day and reminder, which you can change. Recently flagged Outlook emails show up too, and open the email. Press **+** to add a task: pick
 the list, a due day, and a reminder (later today, this evening, tomorrow 9:00,
 or any day and time you type). Reminders ring on your phone and in Outlook like
 any To Do reminder.
@@ -78,7 +80,10 @@ Right-click the tile, or Ryoku Settings › Add-ons:
 Ryoku's own **Opacity** in the tile menu fades the whole tile, text included.
 **Translucency** only changes the glass behind the text.
 
-Outlook's *Flagged Emails* list is skipped unless you name it in *Lists to show*.
+Outlook's *Flagged Emails* list can hold thousands of open items, so only emails
+flagged in the last *N* days are shown (setting **Flagged emails from the last
+(days)**, default 30; 0 hides the list), newest first. Clicking one opens the
+message in Outlook on the web.
 
 ## Known Ryoku issue: tile-menu settings don't save
 
